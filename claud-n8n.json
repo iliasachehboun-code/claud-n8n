@@ -1,0 +1,534 @@
+{
+  "name": "My workflow 4",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression"
+            }
+          ]
+        }
+      },
+      "id": "15954154-1f6b-49fc-acad-1926917789ce",
+      "name": "Weekly Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -448,
+        112
+      ],
+      "notes": "Triggers every Monday at 8:00 AM"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate date range for previous week\nconst now = new Date();\nconst lastMonday = new Date(now.getTime() - ((now.getDay() + 6) % 7 + 7) * 24 * 60 * 60 * 1000);\nconst lastSunday = new Date(lastMonday.getTime() + 6 * 24 * 60 * 60 * 1000);\n\n// Format dates for APIs\nconst formatDate = (date) => date.toISOString().split('T')[0];\nconst formatDateTime = (date) => date.toISOString();\n\nreturn [{\n  json: {\n    startDate: formatDate(lastMonday),\n    endDate: formatDate(lastSunday),\n    startDateTime: formatDateTime(new Date(lastMonday.getTime())),\n    endDateTime: formatDateTime(new Date(lastSunday.getTime() + 23 * 60 * 60 * 1000 + 59 * 60 * 1000 + 59 * 1000)),\n    reportWeek: `${formatDate(lastMonday)} to ${formatDate(lastSunday)}`,\n    timestamp: now.toISOString()\n  }\n}];"
+      },
+      "id": "76264a6a-c5a7-4e18-a261-4c51ccf8259c",
+      "name": "Calculate Date Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        112
+      ],
+      "notes": "Calculate previous week date range"
+    },
+    {
+      "parameters": {
+        "url": "https://graph.facebook.com/v18.0/me/insights",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "facebookGraphApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "metric",
+              "value": "page_views_total,page_fan_adds,page_impressions,page_post_engagements,page_engaged_users"
+            },
+            {
+              "name": "period",
+              "value": "day"
+            },
+            {
+              "name": "since",
+              "value": "={{ $json.startDate }}"
+            },
+            {
+              "name": "until",
+              "value": "={{ $json.endDate }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "15468f61-49a8-4d05-ac9f-ce1dbf5be3a0",
+      "name": "Fetch Facebook Analytics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        0,
+        0
+      ],
+      "continueOnFail": true,
+      "notes": "Fetch Facebook page analytics for previous week"
+    },
+    {
+      "parameters": {
+        "url": "https://api.twitter.com/2/users/me/tweets",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "twitterOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tweet.fields",
+              "value": "created_at,public_metrics"
+            },
+            {
+              "name": "start_time",
+              "value": "={{ $json.startDateTime }}"
+            },
+            {
+              "name": "end_time",
+              "value": "={{ $json.endDateTime }}"
+            },
+            {
+              "name": "max_results",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "11e8c07b-1280-4772-937d-c687851e77f2",
+      "name": "Fetch Twitter Analytics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        0,
+        112
+      ],
+      "continueOnFail": true,
+      "notes": "Fetch Twitter analytics for previous week"
+    },
+    {
+      "parameters": {
+        "url": "https://api.linkedin.com/v2/organizationalEntityShareStatistics",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "linkedInOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "organizationalEntity"
+            },
+            {
+              "name": "organizationalEntity",
+              "value": "urn:li:organization:YOUR_ORG_ID"
+            },
+            {
+              "name": "timeIntervals.timeGranularityType",
+              "value": "DAY"
+            },
+            {
+              "name": "timeIntervals.timeRange.start",
+              "value": "={{ new Date($json.startDateTime).getTime() }}"
+            },
+            {
+              "name": "timeIntervals.timeRange.end",
+              "value": "={{ new Date($json.endDateTime).getTime() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "24bdbc2a-3621-45f2-ad8a-7a640fc8027a",
+      "name": "Fetch LinkedIn Analytics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        0,
+        208
+      ],
+      "continueOnFail": true,
+      "notes": "Fetch LinkedIn analytics for previous week"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process Facebook Analytics\nlet facebookData = {\n  platform: 'Facebook',\n  status: 'success',\n  data: {\n    impressions: 0,\n    reach: 0,\n    engagements: 0,\n    pageViews: 0,\n    newFollowers: 0\n  },\n  error: null\n};\n\ntry {\n  const fbResponse = $input.all().find(item => item.json.data && Array.isArray(item.json.data));\n  \n  if (fbResponse && fbResponse.json.data) {\n    const insights = fbResponse.json.data;\n    \n    insights.forEach(insight => {\n      const totalValue = insight.values.reduce((sum, val) => sum + (val.value || 0), 0);\n      \n      switch(insight.name) {\n        case 'page_impressions':\n          facebookData.data.impressions = totalValue;\n          break;\n        case 'page_views_total':\n          facebookData.data.pageViews = totalValue;\n          break;\n        case 'page_post_engagements':\n          facebookData.data.engagements = totalValue;\n          break;\n        case 'page_fan_adds':\n          facebookData.data.newFollowers = totalValue;\n          break;\n        case 'page_engaged_users':\n          facebookData.data.reach = totalValue;\n          break;\n      }\n    });\n    \n    // Calculate engagement rate\n    facebookData.data.engagementRate = facebookData.data.impressions > 0 \n      ? ((facebookData.data.engagements / facebookData.data.impressions) * 100).toFixed(2)\n      : 0;\n  }\n} catch (error) {\n  facebookData.status = 'error';\n  facebookData.error = error.message;\n  console.error('Facebook processing error:', error);\n}\n\nreturn [{ json: facebookData }];"
+      },
+      "id": "39bfa938-e74f-4a10-ac15-588ef1872662",
+      "name": "Process Facebook Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "notes": "Process and normalize Facebook analytics data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process Twitter Analytics\nlet twitterData = {\n  platform: 'Twitter',\n  status: 'success',\n  data: {\n    impressions: 0,\n    reach: 0,\n    engagements: 0,\n    tweets: 0,\n    retweets: 0,\n    likes: 0,\n    replies: 0\n  },\n  error: null\n};\n\ntry {\n  const twitterResponse = $input.all().find(item => item.json.data && Array.isArray(item.json.data));\n  \n  if (twitterResponse && twitterResponse.json.data) {\n    const tweets = twitterResponse.json.data;\n    twitterData.data.tweets = tweets.length;\n    \n    tweets.forEach(tweet => {\n      const metrics = tweet.public_metrics || {};\n      twitterData.data.impressions += metrics.impression_count || 0;\n      twitterData.data.retweets += metrics.retweet_count || 0;\n      twitterData.data.likes += metrics.like_count || 0;\n      twitterData.data.replies += metrics.reply_count || 0;\n    });\n    \n    twitterData.data.engagements = twitterData.data.retweets + twitterData.data.likes + twitterData.data.replies;\n    twitterData.data.reach = twitterData.data.impressions; // Twitter impressions approximate reach\n    \n    // Calculate engagement rate\n    twitterData.data.engagementRate = twitterData.data.impressions > 0 \n      ? ((twitterData.data.engagements / twitterData.data.impressions) * 100).toFixed(2)\n      : 0;\n  }\n} catch (error) {\n  twitterData.status = 'error';\n  twitterData.error = error.message;\n  console.error('Twitter processing error:', error);\n}\n\nreturn [{ json: twitterData }];"
+      },
+      "id": "dce16699-fecd-4afb-a9bb-4e5f02411073",
+      "name": "Process Twitter Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        112
+      ],
+      "notes": "Process and normalize Twitter analytics data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process LinkedIn Analytics\nlet linkedinData = {\n  platform: 'LinkedIn',\n  status: 'success',\n  data: {\n    impressions: 0,\n    reach: 0,\n    engagements: 0,\n    clicks: 0,\n    shares: 0,\n    comments: 0,\n    reactions: 0\n  },\n  error: null\n};\n\ntry {\n  const linkedinResponse = $input.all().find(item => item.json.elements && Array.isArray(item.json.elements));\n  \n  if (linkedinResponse && linkedinResponse.json.elements) {\n    const stats = linkedinResponse.json.elements;\n    \n    stats.forEach(stat => {\n      const totalStats = stat.totalShareStatistics || {};\n      linkedinData.data.impressions += totalStats.impressionCount || 0;\n      linkedinData.data.clicks += totalStats.clickCount || 0;\n      linkedinData.data.shares += totalStats.shareCount || 0;\n      linkedinData.data.comments += totalStats.commentCount || 0;\n      linkedinData.data.reactions += (totalStats.likeCount || 0) + (totalStats.praiseCount || 0);\n    });\n    \n    linkedinData.data.engagements = linkedinData.data.clicks + linkedinData.data.shares + \n                                   linkedinData.data.comments + linkedinData.data.reactions;\n    linkedinData.data.reach = linkedinData.data.impressions; // LinkedIn impressions approximate reach\n    \n    // Calculate engagement rate\n    linkedinData.data.engagementRate = linkedinData.data.impressions > 0 \n      ? ((linkedinData.data.engagements / linkedinData.data.impressions) * 100).toFixed(2)\n      : 0;\n  }\n} catch (error) {\n  linkedinData.status = 'error';\n  linkedinData.error = error.message;\n  console.error('LinkedIn processing error:', error);\n}\n\nreturn [{ json: linkedinData }];"
+      },
+      "id": "a456b115-c514-4669-bd9d-3818d027177f",
+      "name": "Process LinkedIn Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        208
+      ],
+      "notes": "Process and normalize LinkedIn analytics data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate all platform data\nconst allData = $input.all();\nconst dateInfo = allData.find(item => item.json.reportWeek)?.json || {};\n\n// Extract platform data\nconst facebookData = allData.find(item => item.json.platform === 'Facebook')?.json || { status: 'error', data: {} };\nconst twitterData = allData.find(item => item.json.platform === 'Twitter')?.json || { status: 'error', data: {} };\nconst linkedinData = allData.find(item => item.json.platform === 'LinkedIn')?.json || { status: 'error', data: {} };\n\n// Calculate totals\nconst totals = {\n  totalImpressions: (facebookData.data.impressions || 0) + (twitterData.data.impressions || 0) + (linkedinData.data.impressions || 0),\n  totalReach: (facebookData.data.reach || 0) + (twitterData.data.reach || 0) + (linkedinData.data.reach || 0),\n  totalEngagements: (facebookData.data.engagements || 0) + (twitterData.data.engagements || 0) + (linkedinData.data.engagements || 0)\n};\n\n// Calculate overall engagement rate\ntotals.overallEngagementRate = totals.totalImpressions > 0 \n  ? ((totals.totalEngagements / totals.totalImpressions) * 100).toFixed(2)\n  : 0;\n\n// Count successful/failed platforms\nconst platformStatuses = [facebookData.status, twitterData.status, linkedinData.status];\nconst successfulPlatforms = platformStatuses.filter(status => status === 'success').length;\nconst failedPlatforms = platformStatuses.filter(status => status === 'error').length;\n\n// Create summary report\nconst report = {\n  reportInfo: {\n    title: `Weekly Social Media Analytics Report`,\n    dateRange: dateInfo.reportWeek || 'Unknown',\n    generatedAt: dateInfo.timestamp || new Date().toISOString(),\n    platformsProcessed: 3,\n    successfulPlatforms: successfulPlatforms,\n    failedPlatforms: failedPlatforms\n  },\n  summary: totals,\n  platformDetails: {\n    facebook: facebookData,\n    twitter: twitterData,\n    linkedin: linkedinData\n  },\n  errors: [\n    ...(facebookData.status === 'error' ? [`Facebook: ${facebookData.error}`] : []),\n    ...(twitterData.status === 'error' ? [`Twitter: ${twitterData.error}`] : []),\n    ...(linkedinData.status === 'error' ? [`LinkedIn: ${linkedinData.error}`] : [])\n  ]\n};\n\nreturn [{ json: report }];"
+      },
+      "id": "000e9f85-b519-4c90-a510-e78542e272f2",
+      "name": "Aggregate All Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        112
+      ],
+      "notes": "Combine all platform data into unified report"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate HTML and text email content\nconst report = $json;\nconst { reportInfo, summary, platformDetails, errors } = report;\n\n// Helper function to format numbers\nconst formatNumber = (num) => {\n  if (num === null || num === undefined) return '0';\n  return num.toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\n};\n\n// Generate HTML content\nconst htmlContent = `\n<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"utf-8\">\n    <style>\n        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 800px; margin: 0 auto; padding: 20px; }\n        .header { background: #4a90e2; color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; }\n        .summary-box { background: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #4a90e2; }\n        .platform-section { margin-bottom: 25px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; }\n        .metric { display: inline-block; margin: 10px 20px 10px 0; }\n        .metric-value { font-size: 24px; font-weight: bold; color: #4a90e2; }\n        .metric-label { font-size: 14px; color: #666; }\n        .error { color: #dc3545; background: #f8d7da; padding: 10px; border-radius: 4px; margin: 10px 0; }\n        .success { color: #155724; background: #d4edda; padding: 10px; border-radius: 4px; margin: 10px 0; }\n        .platform-title { color: #4a90e2; border-bottom: 2px solid #4a90e2; padding-bottom: 5px; }\n        table { width: 100%; border-collapse: collapse; margin: 15px 0; }\n        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }\n        th { background-color: #f8f9fa; font-weight: bold; }\n    </style>\n</head>\n<body>\n    <div class=\"header\">\n        <h1>${reportInfo.title}</h1>\n        <p><strong>Period:</strong> ${reportInfo.dateRange}</p>\n        <p><strong>Generated:</strong> ${new Date(reportInfo.generatedAt).toLocaleString()}</p>\n    </div>\n    \n    <div class=\"summary-box\">\n        <h2>📊 Executive Summary</h2>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${formatNumber(summary.totalImpressions)}</div>\n            <div class=\"metric-label\">Total Impressions</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${formatNumber(summary.totalReach)}</div>\n            <div class=\"metric-label\">Total Reach</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${formatNumber(summary.totalEngagements)}</div>\n            <div class=\"metric-label\">Total Engagements</div>\n        </div>\n        <div class=\"metric\">\n            <div class=\"metric-value\">${summary.overallEngagementRate}%</div>\n            <div class=\"metric-label\">Engagement Rate</div>\n        </div>\n    </div>\n    \n    <h2>📱 Platform Breakdown</h2>\n    \n    <div class=\"platform-section\">\n        <h3 class=\"platform-title\">📘 Facebook</h3>\n        ${platformDetails.facebook.status === 'success' ? `\n            <table>\n                <tr><th>Metric</th><th>Value</th></tr>\n                <tr><td>Impressions</td><td>${formatNumber(platformDetails.facebook.data.impressions)}</td></tr>\n                <tr><td>Page Views</td><td>${formatNumber(platformDetails.facebook.data.pageViews)}</td></tr>\n                <tr><td>Engagements</td><td>${formatNumber(platformDetails.facebook.data.engagements)}</td></tr>\n                <tr><td>New Followers</td><td>${formatNumber(platformDetails.facebook.data.newFollowers)}</td></tr>\n                <tr><td>Engagement Rate</td><td>${platformDetails.facebook.data.engagementRate}%</td></tr>\n            </table>\n        ` : `\n            <div class=\"error\">❌ Facebook data unavailable: ${platformDetails.facebook.error || 'Unknown error'}</div>\n        `}\n    </div>\n    \n    <div class=\"platform-section\">\n        <h3 class=\"platform-title\">🐦 Twitter</h3>\n        ${platformDetails.twitter.status === 'success' ? `\n            <table>\n                <tr><th>Metric</th><th>Value</th></tr>\n                <tr><td>Impressions</td><td>${formatNumber(platformDetails.twitter.data.impressions)}</td></tr>\n                <tr><td>Tweets Published</td><td>${formatNumber(platformDetails.twitter.data.tweets)}</td></tr>\n                <tr><td>Total Engagements</td><td>${formatNumber(platformDetails.twitter.data.engagements)}</td></tr>\n                <tr><td>Retweets</td><td>${formatNumber(platformDetails.twitter.data.retweets)}</td></tr>\n                <tr><td>Likes</td><td>${formatNumber(platformDetails.twitter.data.likes)}</td></tr>\n                <tr><td>Replies</td><td>${formatNumber(platformDetails.twitter.data.replies)}</td></tr>\n                <tr><td>Engagement Rate</td><td>${platformDetails.twitter.data.engagementRate}%</td></tr>\n            </table>\n        ` : `\n            <div class=\"error\">❌ Twitter data unavailable: ${platformDetails.twitter.error || 'Unknown error'}</div>\n        `}\n    </div>\n    \n    <div class=\"platform-section\">\n        <h3 class=\"platform-title\">💼 LinkedIn</h3>\n        ${platformDetails.linkedin.status === 'success' ? `\n            <table>\n                <tr><th>Metric</th><th>Value</th></tr>\n                <tr><td>Impressions</td><td>${formatNumber(platformDetails.linkedin.data.impressions)}</td></tr>\n                <tr><td>Total Engagements</td><td>${formatNumber(platformDetails.linkedin.data.engagements)}</td></tr>\n                <tr><td>Clicks</td><td>${formatNumber(platformDetails.linkedin.data.clicks)}</td></tr>\n                <tr><td>Shares</td><td>${formatNumber(platformDetails.linkedin.data.shares)}</td></tr>\n                <tr><td>Comments</td><td>${formatNumber(platformDetails.linkedin.data.comments)}</td></tr>\n                <tr><td>Reactions</td><td>${formatNumber(platformDetails.linkedin.data.reactions)}</td></tr>\n                <tr><td>Engagement Rate</td><td>${platformDetails.linkedin.data.engagementRate}%</td></tr>\n            </table>\n        ` : `\n            <div class=\"error\">❌ LinkedIn data unavailable: ${platformDetails.linkedin.error || 'Unknown error'}</div>\n        `}\n    </div>\n    \n    ${errors.length > 0 ? `\n        <div class=\"summary-box\">\n            <h2>⚠️ Errors & Warnings</h2>\n            ${errors.map(error => `<div class=\"error\">${error}</div>`).join('')}\n        </div>\n    ` : ''}\n    \n    <div style=\"margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; font-size: 12px; color: #666;\">\n        <p>This report was automatically generated by n8n workflow automation.<br>\n        Report generated on ${new Date(reportInfo.generatedAt).toLocaleString()}</p>\n    </div>\n</body>\n</html>\n`;\n\n// Generate plain text content\nconst textContent = `\nWEEKLY SOCIAL MEDIA ANALYTICS REPORT\n====================================\n\nPeriod: ${reportInfo.dateRange}\nGenerated: ${new Date(reportInfo.generatedAt).toLocaleString()}\n\nEXECUTIVE SUMMARY\n-----------------\nTotal Impressions: ${formatNumber(summary.totalImpressions)}\nTotal Reach: ${formatNumber(summary.totalReach)}\nTotal Engagements: ${formatNumber(summary.totalEngagements)}\nOverall Engagement Rate: ${summary.overallEngagementRate}%\n\nPLATFORM BREAKDOWN\n==================\n\nFACEBOOK\n--------\n${platformDetails.facebook.status === 'success' ? `\nImpressions: ${formatNumber(platformDetails.facebook.data.impressions)}\nPage Views: ${formatNumber(platformDetails.facebook.data.pageViews)}\nEngagements: ${formatNumber(platformDetails.facebook.data.engagements)}\nNew Followers: ${formatNumber(platformDetails.facebook.data.newFollowers)}\nEngagement Rate: ${platformDetails.facebook.data.engagementRate}%\n` : `\nERROR: Facebook data unavailable - ${platformDetails.facebook.error || 'Unknown error'}\n`}\n\nTWITTER\n-------\n${platformDetails.twitter.status === 'success' ? `\nImpressions: ${formatNumber(platformDetails.twitter.data.impressions)}\nTweets Published: ${formatNumber(platformDetails.twitter.data.tweets)}\nTotal Engagements: ${formatNumber(platformDetails.twitter.data.engagements)}\nRetweets: ${formatNumber(platformDetails.twitter.data.retweets)}\nLikes: ${formatNumber(platformDetails.twitter.data.likes)}\nReplies: ${formatNumber(platformDetails.twitter.data.replies)}\nEngagement Rate: ${platformDetails.twitter.data.engagementRate}%\n` : `\nERROR: Twitter data unavailable - ${platformDetails.twitter.error || 'Unknown error'}\n`}\n\nLINKEDIN\n--------\n${platformDetails.linkedin.status === 'success' ? `\nImpressions: ${formatNumber(platformDetails.linkedin.data.impressions)}\nTotal Engagements: ${formatNumber(platformDetails.linkedin.data.engagements)}\nClicks: ${formatNumber(platformDetails.linkedin.data.clicks)}\nShares: ${formatNumber(platformDetails.linkedin.data.shares)}\nComments: ${formatNumber(platformDetails.linkedin.data.comments)}\nReactions: ${formatNumber(platformDetails.linkedin.data.reactions)}\nEngagement Rate: ${platformDetails.linkedin.data.engagementRate}%\n` : `\nERROR: LinkedIn data unavailable - ${platformDetails.linkedin.error || 'Unknown error'}\n`}\n\n${errors.length > 0 ? `\nERRORS & WARNINGS\n=================\n${errors.map(error => `- ${error}`).join('\\n')}\n` : ''}\n\n---\nThis report was automatically generated by n8n workflow automation.\nReport generated on ${new Date(reportInfo.generatedAt).toLocaleString()}\n`;\n\nreturn [{\n  json: {\n    ...report,\n    emailContent: {\n      html: htmlContent,\n      text: textContent,\n      subject: `Weekly Social Media Analytics Report – ${reportInfo.dateRange}`\n    }\n  }\n}];"
+      },
+      "id": "80d60e94-2158-4132-8248-ce76f4ddd4f6",
+      "name": "Format Email Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        112
+      ],
+      "notes": "Generate HTML and text email content"
+    },
+    {
+      "parameters": {
+        "fromEmail": "analytics@yourcompany.com",
+        "toEmail": "team@yourcompany.com,manager@yourcompany.com",
+        "subject": "={{ $json.emailContent.subject }}",
+        "html": "={{ $json.emailContent.html }}",
+        "options": {
+          "attachments": [],
+          "ccEmail": "",
+          "bccEmail": "",
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "cfb0f437-1081-4587-af88-3415a9f55427",
+      "name": "Send Analytics Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        112
+      ],
+      "webhookId": "944a8c2e-3b4c-4977-ad3d-1f4e8559fb3c",
+      "notes": "Send the formatted analytics report via email"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "error-check",
+              "leftValue": "={{ $json.errors.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "beb1ff4d-76e0-402b-804d-4c421b7a5766",
+      "name": "Check for Errors",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        672,
+        304
+      ],
+      "notes": "Check if there were any API errors to handle"
+    },
+    {
+      "parameters": {
+        "fromEmail": "alerts@yourcompany.com",
+        "toEmail": "admin@yourcompany.com",
+        "subject": "⚠️ Social Media Analytics Report - Errors Detected",
+        "emailFormat": "text",
+        "text": "ALERT: Social Media Analytics Workflow Errors\n\nThe weekly social media analytics report encountered the following errors:\n\n{{ $json.errors.join('\\n') }}\n\nReport Period: {{ $json.reportInfo.dateRange }}\nGenerated: {{ $json.reportInfo.generatedAt }}\nSuccessful Platforms: {{ $json.reportInfo.successfulPlatforms }}/3\n\nPlease review the API credentials and connections.\n\n---\nAutomated alert from n8n workflow",
+        "options": {}
+      },
+      "id": "cc1721d4-dbb5-49ee-9fc5-88c3c08174af",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        304
+      ],
+      "webhookId": "69613dfc-2996-41cb-bdcf-943eca779790",
+      "notes": "Send error notification to admin if APIs failed"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "social-analytics-webhook",
+        "options": {}
+      },
+      "id": "51ac21fc-520c-4b6d-92ec-f85fdd8c5aea",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        -448,
+        304
+      ],
+      "webhookId": "social-analytics-test",
+      "notes": "Manual webhook for testing the workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Log workflow execution details for monitoring\nconst report = $json;\nconst logData = {\n  timestamp: new Date().toISOString(),\n  workflowName: 'Weekly Social Media Analytics',\n  executionStatus: 'completed',\n  reportPeriod: report.reportInfo?.dateRange || 'Unknown',\n  platformsProcessed: {\n    facebook: report.platformDetails?.facebook?.status || 'unknown',\n    twitter: report.platformDetails?.twitter?.status || 'unknown',\n    linkedin: report.platformDetails?.linkedin?.status || 'unknown'\n  },\n  totals: {\n    impressions: report.summary?.totalImpressions || 0,\n    reach: report.summary?.totalReach || 0,\n    engagements: report.summary?.totalEngagements || 0,\n    engagementRate: report.summary?.overallEngagementRate || 0\n  },\n  errorCount: report.errors?.length || 0,\n  errors: report.errors || []\n};\n\nconsole.log('Weekly Analytics Report Execution Log:', JSON.stringify(logData, null, 2));\n\nreturn [{ json: { ...report, executionLog: logData } }];"
+      },
+      "id": "e0d044c7-6614-4106-bb5c-ab04bb5bd353",
+      "name": "Log Execution Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        112
+      ],
+      "notes": "Log execution details for monitoring and debugging"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Weekly Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Calculate Date Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Date Range": {
+      "main": [
+        [
+          {
+            "node": "Fetch Facebook Analytics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Twitter Analytics",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch LinkedIn Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Facebook Analytics": {
+      "main": [
+        [
+          {
+            "node": "Process Facebook Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Twitter Analytics": {
+      "main": [
+        [
+          {
+            "node": "Process Twitter Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch LinkedIn Analytics": {
+      "main": [
+        [
+          {
+            "node": "Process LinkedIn Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Facebook Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Twitter Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process LinkedIn Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate All Data": {
+      "main": [
+        [
+          {
+            "node": "Format Email Content",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check for Errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Email Content": {
+      "main": [
+        [
+          {
+            "node": "Send Analytics Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Analytics Report": {
+      "main": [
+        [
+          {
+            "node": "Log Execution Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Errors": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Calculate Date Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a833467f-ddf2-4c80-8ef7-4b43505f2fd1",
+  "meta": {
+    "instanceId": "19eacf5aded2bf873422354fc0bb3bb3f461f42a2ce5dd567516ebabf6127eaa"
+  },
+  "id": "1YRE5n65qlJZS4W6",
+  "tags": [
+    {
+      "name": "Analytics",
+      "id": "1ekZb0zPcYRNOuZH",
+      "createdAt": "2025-09-20T15:15:54.409Z",
+      "updatedAt": "2025-09-20T15:15:54.409Z"
+    },
+    {
+      "name": "Social Media",
+      "id": "4RAaWZvg9tUOrq91",
+      "createdAt": "2025-09-20T15:15:54.342Z",
+      "updatedAt": "2025-09-20T15:15:54.342Z"
+    },
+    {
+      "name": "Reporting",
+      "id": "ABhCXhd67roSOweN",
+      "createdAt": "2025-09-20T15:15:54.367Z",
+      "updatedAt": "2025-09-20T15:15:54.367Z"
+    },
+    {
+      "name": "Automation",
+      "id": "iAIvditzovslil2s",
+      "createdAt": "2025-09-20T15:15:54.385Z",
+      "updatedAt": "2025-09-20T15:15:54.385Z"
+    }
+  ]
+}
